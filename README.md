@@ -117,7 +117,7 @@ data/<subset>/
     <val image filename>.tif
 ```
 
-Each result TIFF is named exactly like the matching `test/` or `val/` image and stores 50 posterior samples with shape `[50, 1, 1, X, Y]`. With `--paper-results`, `scripts/metrics.py` evaluates `test_result_samples/` by default; pass `--results-dir data/<subset>/val_result_samples` to evaluate the validation stacks instead.
+Each result TIFF is named exactly like the matching `test/` or `val/` image and stores 50 posterior samples with shape `[50, 1, 1, X, Y]`. With `--paper-results`, `scripts/metrics.py` evaluates `test_result_samples/` by default; pass `--split val` to evaluate the validation stacks instead (this also switches the ground truth to `val/`).
 
 ### Option A: Train From Scratch
 
