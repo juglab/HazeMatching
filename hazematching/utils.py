@@ -147,6 +147,7 @@ def FSIM(input, target):
     #     img = (img - img.min()) / (img.max() - img.min())
     #     input[i] = img
     input = normalize_batch(input)
+    target = normalize_batch(target)
     # for i in range(target.shape[0]):
     #     img = target[i]
     #     img = (img - img.min()) / (img.max() - img.min())
@@ -191,6 +192,7 @@ def GMSD(input, target):
     #     input[i] = img
     input = normalize_batch(input)
     input = input.repeat(1, 3, 1, 1)
+    target = normalize_batch(target)
     # for i in range(target.shape[0]):
     #     img = target[i]
     #     img = (img - img.min()) / (img.max() - img.min())
