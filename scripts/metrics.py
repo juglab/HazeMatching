@@ -208,9 +208,15 @@ def compute_metrics(
     results_dir: Annotated[
         Optional[Path],
         typer.Option(
-            help="Directory containing inference .tif results. Defaults to <data_dir>/<subset>/test_results/."
+            help="Directory containing inference .tif results. Defaults to <data_dir>/<subset>/<split>_results/."
         ),
     ] = None,
+    split: Annotated[
+        str,
+        typer.Option(
+            help="Which split to evaluate: 'test' or 'val'. Sets both the default results folder and the ground-truth folder."
+        ),
+    ] = "test",
     fid_dir: Annotated[
         Optional[Path],
         typer.Option(
@@ -234,7 +240,7 @@ def compute_metrics(
             help=(
                 "Download and evaluate the archived posterior result samples used "
                 "for the paper. Results are extracted under <data_dir>/<subset>/ "
-                "and test_result_samples/ is used unless --results-dir is given."
+                "and <split>_result_samples/ is used unless --results-dir is given."
             ),
         ),
     ] = False,
@@ -255,6 +261,10 @@ def compute_metrics(
         typer.echo(f"Error: {exc}", err=True)
         raise typer.Exit(1)
 
+    if split not in PAPER_RESULT_FOLDERS:
+        typer.echo(f"Error: --split must be 'test' or 'val', got {split!r}", err=True)
+        raise typer.Exit(1)
+
     subset_dir = data_dir / subset
     if paper_results:
         try:
@@ -267,9 +277,9 @@ def compute_metrics(
             typer.echo(f"Error: {exc}", err=True)
             raise typer.Exit(1) from exc
         if results_dir is None:
-            results_dir = subset_dir / _paper_result_folder("test")
+            results_dir = subset_dir / _paper_result_folder(split)
     elif results_dir is None:
-        results_dir = subset_dir / "test_results"
+        results_dir = subset_dir / f"{split}_results"
     if fid_dir is None:
         fid_dir = subset_dir / fid_reference_folder(subset)
 
@@ -290,9 +300,9 @@ def compute_metrics(
         f"Computing metrics over {len(image_files)} images (MMSE n={n_samples})..."
     )
 
-    gt_dir = subset_dir / "test"
+    gt_dir = subset_dir / split
     metric_patch_size = _metric_patch_size(subset)
-    # Global GT intensity range over the test set, used as MS-SSIM data_range
+    # Global GT intensity range over the evaluated split, used as MS-SSIM data_range
     gt_min, gt_max = np.inf, -np.inf
     for image_file in image_files:
         g = imread(gt_dir / image_file).astype("float32")[0:1]
