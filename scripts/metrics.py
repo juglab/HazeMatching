@@ -292,7 +292,16 @@ def compute_metrics(
 
     gt_dir = subset_dir / "test"
     metric_patch_size = _metric_patch_size(subset)
-
+    # Global GT intensity range over the test set, used as MS-SSIM data_range
+    gt_min, gt_max = np.inf, -np.inf
+    for image_file in image_files:
+        g = imread(gt_dir / image_file).astype("float32")[0:1]
+        if subset == "microtubule":
+            g = _crop_microtubule_metric_region(g, gt_dir / image_file)
+        gt_min = min(gt_min, float(g.min()))
+        gt_max = max(gt_max, float(g.max()))
+    msssim_data_range = gt_max - gt_min
+    
     for image_file in tqdm(image_files, desc="Images", leave=False):
         image_pred = _load_prediction_samples(results_dir / image_file, n_samples)
         image_gt = imread(gt_dir / image_file).astype("float32")[0:1]  # (1, H, W)
@@ -306,7 +315,7 @@ def compute_metrics(
         # PSNR + MS-SSIM
         psnr_values.append(RangeInvariantPsnr(image_gt, mmse_pred))
         ms_ssim_metric = MultiScaleStructuralSimilarityIndexMeasure(
-            kernel_size=3, data_range=1.0, betas=(0.0448, 0.2856, 0.3001)
+            kernel_size=3, data_range=msssim_data_range, betas=(0.0448, 0.2856, 0.3001)
         )
         ms_ssim_scores.append(
             ms_ssim_metric(
