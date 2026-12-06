@@ -21,6 +21,43 @@ from hazematching.datasets.data_norm import normalize
 
 app = typer.Typer()
 
+RESULT_FOLDER_TEMPLATES = ("{folder}_results", "{folder}_result_samples")
+
+
+def _resolve_results_path(results_dir: Path, folder: str) -> Path:
+    """Find <folder>_results/ (infer.py output) or <folder>_result_samples/ (paper archive)."""
+    for template in RESULT_FOLDER_TEMPLATES:
+        candidate = results_dir / template.format(folder=folder)
+        if candidate.is_dir():
+            return candidate
+    tried = ", ".join(t.format(folder=folder) for t in RESULT_FOLDER_TEMPLATES)
+    raise FileNotFoundError(f"No results folder for '{folder}' in {results_dir} (tried: {tried})")
+
+
+def _load_samples(result_file: Path, n_samples: int) -> np.ndarray:
+    """Load a result TIFF and reduce it to (n_samples, H, W).
+
+    Supports infer.py output (samples, steps, H, W) -> last ODE step,
+    and paper result stacks (samples, 1, 1, H, W).
+    """
+    with TiffFile(result_file) as tif:
+        image = tif.asarray().astype("float32")
+
+    if image.ndim == 5 and image.shape[1:3] == (1, 1):
+        samples = image[:, 0, 0]
+    elif image.ndim == 4:
+        samples = image[:, 0] if image.shape[1] == 1 else image[:, -1]
+    elif image.ndim == 3:
+        samples = image
+    else:
+        raise ValueError(f"Unexpected result shape {image.shape} in {result_file}")
+
+    if samples.shape[0] < n_samples:
+        raise ValueError(
+            f"{result_file} has {samples.shape[0]} samples, but n_samples={n_samples} was requested."
+        )
+    return samples[:n_samples]
+
 
 def _load_split(
     results_dir: Path,
@@ -34,17 +71,14 @@ def _load_split(
 
     Returns pred (N, H, W, 1), std (N, H, W, 1), target (N, H, W, 1).
     """
-    results_path = results_dir / f"{folder}_results"
+    results_path = _resolve_results_path(results_dir, folder)
     data_path = data_dir / folder
 
     image_files = sorted(f for f in results_path.iterdir() if f.suffix == ".tif")
 
     pred_list, std_list, target_list = [], [], []
     for result_file in tqdm(image_files, desc=folder, leave=False):
-        # Predictions: shape (n_samples, num_steps, H, W)
-        with TiffFile(result_file) as tif:
-            image = tif.asarray()
-        samples = image[:n_samples, -1]  # (n_samples, H, W) — last ODE step
+        samples = _load_samples(result_file, n_samples)  # (n_samples, H, W)
 
         raw_path = data_path / result_file.name
         if subset != "neuron":
@@ -90,7 +124,7 @@ def calibrate(
     results_dir: Annotated[
         Path,
         typer.Option(
-            help="Directory containing val_results/ and test_results/ from infer.py."
+            help="Directory containing val_results/ and test_results/ (from infer.py) or val_result_samples/ and test_result_samples/ (paper archive)."
         ),
     ],
     data_dir: Annotated[
