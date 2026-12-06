@@ -53,7 +53,19 @@ def _load_split(
         # Confocal target: channel 0 of the original tif, in normalized space.
         raw = imread(raw_path).astype("float32")
         target_image = normalize(raw[0:1], subset, channel=0, path=raw_path).squeeze(0)
+        
+        # Microtubule predictions are center-cropped in infer.py; crop GT to match
+        if subset == "microtubule":
+            h, w = target_image.shape
+            ph, pw = samples.shape[-2:]
+            top, left = (h - ph) // 2, (w - pw) // 2
+            target_image = target_image[top : top + ph, left : left + pw]
 
+        if target_image.shape != samples.shape[-2:]:
+            raise ValueError(
+                f"Shape mismatch for {result_file.name}: prediction "
+                f"{samples.shape[-2:]}, target {target_image.shape}"
+            )
         mmse = np.mean(samples, axis=0, keepdims=True)  # (1, H, W)
 
         samples_t = torch.tensor(samples, device=device)
