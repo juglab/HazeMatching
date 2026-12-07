@@ -43,14 +43,15 @@ def lpips(gt, posterior_samples, net_type='alex', batch_size=50):
             g = gt[i:i+batch_size].to(device)
             p = posterior_samples[i:i+batch_size].to(device)
             s = lpips_obj(g, p)
-            scores.append(s.detach().cpu())
+            # Weight each chunk by its patch count, including a shorter final chunk.
+            scores.append(s.detach().cpu() * g.shape[0])
     # cleanup
     del lpips_obj
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
 
     scores = torch.tensor(scores)
-    return float(scores.mean().item())
+    return float((scores.sum() / N).item())
 
 
 def fid_score(gt, posterior_samples, batch_size=50):
@@ -66,7 +67,7 @@ def fid_score(gt, posterior_samples, batch_size=50):
     posterior_samples = posterior_samples.repeat(1, 3, 1, 1)
     gt = gt.repeat(1, 3, 1, 1)
     
-    fid = FID_score(feature=768, normalize=True).to(device)
+    fid = FID_score(feature=64, normalize=True).to(device)
     with torch.no_grad():
 
         # update real (gt) in chunks

@@ -9,6 +9,7 @@ dependencies = [
     "torchdiffeq",
     "torchdyn",
     "torchmetrics==1.6.1",
+    "torch-fidelity",
     "tifffile",
     "numpy==1.26.4",
     "matplotlib",

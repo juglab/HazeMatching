@@ -76,9 +76,14 @@ def _ensure_paper_result_samples(
     subset: str,
     result_dir: Path,
     paper_result_archive_url: Optional[str],
-) -> None:
-    if _has_paper_result_folders(result_dir, PAPER_RESULT_FOLDERS):
-        return
+) -> Path:
+    candidate_dirs = (
+        result_dir / Path(_paper_result_archive_filename(subset)).stem,
+        result_dir,
+    )
+    for candidate in candidate_dirs:
+        if _has_paper_result_folders(candidate, PAPER_RESULT_FOLDERS):
+            return candidate
 
     filename = _paper_result_archive_filename(subset)
     url = paper_result_archive_url or _paper_result_archive_url(subset)
@@ -97,14 +102,18 @@ def _ensure_paper_result_samples(
     _extract_zip_safely(Path(path), result_dir)
     Path(path).unlink(missing_ok=True)
 
-    if not _has_paper_result_folders(result_dir, PAPER_RESULT_FOLDERS):
-        expected = ", ".join(
-            _paper_result_folder(folder) for folder in PAPER_RESULT_FOLDERS
-        )
-        raise ValueError(
-            f"Paper result archive did not create the expected folder(s) in "
-            f"{result_dir}: {expected}"
-        )
+    for candidate in candidate_dirs:
+        if _has_paper_result_folders(candidate, PAPER_RESULT_FOLDERS):
+            return candidate
+
+    expected = ", ".join(
+        _paper_result_folder(folder) for folder in PAPER_RESULT_FOLDERS
+    )
+    searched = " or ".join(str(candidate) for candidate in candidate_dirs)
+    raise ValueError(
+        f"Paper result archive did not create the expected folder(s) in "
+        f"{searched}: {expected}"
+    )
 
 
 def _load_prediction_samples(result_path: Path, n_samples: int) -> np.ndarray:
@@ -240,7 +249,8 @@ def compute_metrics(
             help=(
                 "Download and evaluate the archived posterior result samples used "
                 "for the paper. Results are extracted under <data_dir>/<subset>/ "
-                "and <split>_result_samples/ is used unless --results-dir is given."
+                "and <subset>_test_val_result_samples/<split>_result_samples/ "
+                "is used unless --results-dir is given."
             ),
         ),
     ] = False,
@@ -268,7 +278,7 @@ def compute_metrics(
     subset_dir = data_dir / subset
     if paper_results:
         try:
-            _ensure_paper_result_samples(
+            paper_result_dir = _ensure_paper_result_samples(
                 subset,
                 subset_dir,
                 paper_result_archive_url=paper_result_archive_url,
@@ -277,7 +287,7 @@ def compute_metrics(
             typer.echo(f"Error: {exc}", err=True)
             raise typer.Exit(1) from exc
         if results_dir is None:
-            results_dir = subset_dir / _paper_result_folder(split)
+            results_dir = paper_result_dir / _paper_result_folder(split)
     elif results_dir is None:
         results_dir = subset_dir / f"{split}_results"
     if fid_dir is None:
@@ -350,22 +360,16 @@ def compute_metrics(
         ]
         torch_gt_patches = torch_gt_patches[valid]
 
-        image_fsims, image_lpips_, image_fids_, image_gmsd_ = [], [], [], []
+        # Match CCFM: aggregate individual scores across all images and samples.
         for j in range(image_pred.shape[0]):
             pred_patches, _ = extract_patches_inner_metrics(
                 image_pred[j : j + 1], metric_patch_size
             )
             torch_pred = torch.from_numpy(pred_patches)[valid]
-            image_fsims.append(FSIM(torch_pred, torch_gt_patches))
-            image_lpips_.append(lpips(torch_gt_patches, torch_pred))
-            image_fids_.append(fid_score(fid_crops_gts, torch_pred))
-            image_gmsd_.append(GMSD(torch_pred, torch_gt_patches))
-
-        if image_fsims:
-            ind_fsims.append(torch.mean(torch.stack(image_fsims)))
-            ind_lpips.append(torch.mean(torch.tensor(image_lpips_)))
-            ind_fids.append(torch.mean(torch.tensor(image_fids_)))
-            ind_gmsd.append(torch.mean(torch.stack(image_gmsd_)))
+            ind_fsims.append(FSIM(torch_pred, torch_gt_patches))
+            ind_lpips.append(lpips(torch_gt_patches, torch_pred))
+            ind_fids.append(fid_score(fid_crops_gts, torch_pred))
+            ind_gmsd.append(GMSD(torch_pred, torch_gt_patches))
 
     # ── Aggregate ────────────────────────────────────────────────────────────
     gts = torch.cat(gts, dim=0)
@@ -380,10 +384,12 @@ def compute_metrics(
 
     fsim_scores = FSIM(outputs, gts)
     fsim_mean = torch.mean(fsim_scores)
+    fsim_std = torch.std(fsim_scores)
     lpips_score = lpips(gts, outputs)
     fid = fid_score(fid_crops_gts, outputs)
     gmsd_scores = GMSD(outputs, gts)
     gmsd_mean = torch.mean(gmsd_scores)
+    gmsd_std = torch.std(gmsd_scores)
     entropy_scores = entropy(outputs)
 
     average_ind_fsim = torch.mean(torch.stack(ind_fsims))
@@ -413,11 +419,11 @@ def compute_metrics(
         f"MS-SSIM:      {average_ms_ssim.item():.4f} ± {std_ms_ssim.item():.4f}"
     )
     typer.echo(f"MicroMS3IM:   {average_micro3_ssim:.4f} ± {std_micro3_ssim:.4f}")
-    typer.echo(f"FSIM  (MMSE): {fsim_mean.item():.4f}")
+    typer.echo(f"FSIM  (MMSE): {fsim_mean.item():.4f} ± {fsim_std.item():.4f}")
     typer.echo(
         f"FSIM  (Ind):  {average_ind_fsim.item():.4f} ± {std_ind_fsim.item():.4f}"
     )
-    typer.echo(f"GMSD  (MMSE): {gmsd_mean.item():.4f}")
+    typer.echo(f"GMSD  (MMSE): {gmsd_mean.item():.4f} ± {gmsd_std.item():.4f}")
     typer.echo(
         f"GMSD  (Ind):  {average_ind_gmsd.item():.4f} ± {std_ind_gmsd.item():.4f}"
     )
