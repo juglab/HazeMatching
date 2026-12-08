@@ -24,13 +24,18 @@ app = typer.Typer()
 RESULT_FOLDER_TEMPLATES = ("{folder}_results", "{folder}_result_samples")
 
 
-def _resolve_results_path(results_dir: Path, folder: str) -> Path:
-    """Find <folder>_results/ (infer.py output) or <folder>_result_samples/ (paper archive)."""
-    for template in RESULT_FOLDER_TEMPLATES:
-        candidate = results_dir / template.format(folder=folder)
+def _resolve_results_path(results_dir: Path, folder: str, subset: str) -> Path:
+    """Find split results directly or inside the subset's extracted paper archive."""
+    roots = (results_dir, results_dir / f"{subset}_test_val_result_samples")
+    candidates = [
+        root / template.format(folder=folder)
+        for root in roots
+        for template in RESULT_FOLDER_TEMPLATES
+    ]
+    for candidate in candidates:
         if candidate.is_dir():
             return candidate
-    tried = ", ".join(t.format(folder=folder) for t in RESULT_FOLDER_TEMPLATES)
+    tried = ", ".join(str(candidate) for candidate in candidates)
     raise FileNotFoundError(f"No results folder for '{folder}' in {results_dir} (tried: {tried})")
 
 
@@ -71,7 +76,7 @@ def _load_split(
 
     Returns pred (N, H, W, 1), std (N, H, W, 1), target (N, H, W, 1).
     """
-    results_path = _resolve_results_path(results_dir, folder)
+    results_path = _resolve_results_path(results_dir, folder, subset)
     data_path = data_dir / folder
 
     image_files = sorted(f for f in results_path.iterdir() if f.suffix == ".tif")
@@ -124,7 +129,7 @@ def calibrate(
     results_dir: Annotated[
         Path,
         typer.Option(
-            help="Directory containing val_results/ and test_results/ (from infer.py) or val_result_samples/ and test_result_samples/ (paper archive)."
+            help="Directory containing val_results/ and test_results/ (from infer.py), or val_result_samples/ and test_result_samples/ (paper archive), directly or inside <subset>_test_val_result_samples/."
         ),
     ],
     data_dir: Annotated[
@@ -171,6 +176,10 @@ def calibrate(
     _, factors = calib.get_calibrated_factor_for_stdev(pred_val, std_val, target_val)
     typer.echo(" done")
 
+    scalar = factors["scalar"].item()
+    offset = factors["offset"].item()
+    typer.echo(f"Calibration factors: Scaling factor (α) = {scalar:.4f}, Offset (β) = {offset:.4f}")
+
     scaled_std_test = np.clip(
         std_test * factors["scalar"] + factors["offset"], a_min=0, a_max=None
     )
@@ -190,8 +199,8 @@ def calibrate(
         "HazeMatching (scaled)",
         stats_test,
         show_identity=True,
-        scaling_factor=factors["scalar"].item(),
-        offset=factors["offset"].item(),
+        scaling_factor=scalar,
+        offset=offset,
     )
     plot_calibration(ax, "HazeMatching (unscaled)", stats_test_unscaled)
 

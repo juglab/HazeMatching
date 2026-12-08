@@ -133,17 +133,26 @@ class Calibration:
 
 
 def plot_calibration(
-    ax, method, calibration_stats, show_identity=False, scaling_factor=1.0, offset=0.0
+    ax, method, calibration_stats, show_identity=False, scaling_factor=None, offset=None
 ):
     """Plot binned RMSE vs RMV calibration curve for a single method."""
     color_map = {
         "HazeMatching": "#1f77b4",
+        "HazeMatching (scaled)": "#e75480",
         "SIFM": "#2ca02c",
         "LVAE": "#d62728",
     }
     color = color_map.get(method, "#1f77b4")
-    scaling_factor = round(scaling_factor, 4)
-    offset = round(offset, 4)
+    if scaling_factor is not None or offset is not None:
+        scalar = 1.0 if scaling_factor is None else scaling_factor
+        intercept = 0.0 if offset is None else offset
+        ax.set_xlabel(
+            f"RMV\nScaling factor (α) = {scalar:.4f}, Offset (β) = {intercept:.4f}",
+            fontsize=16,
+            fontweight="bold",
+        )
+    elif not ax.get_xlabel():
+        ax.set_xlabel("RMV", fontsize=16, fontweight="bold")
 
     first_idx = _get_first_index(calibration_stats[0]["bin_count"], 0.0001)
     last_idx = _get_last_index(calibration_stats[0]["bin_count"], 0.9999)
@@ -157,7 +166,6 @@ def plot_calibration(
     if show_identity:
         ax.plot([rmv.min(), rmv.max()], [rmv.min(), rmv.max()], "k--", label=r"$y=x$")
 
-    ax.set_xlabel("RMV", fontsize=16, fontweight="bold")
     ax.set_ylabel("RMSE", fontsize=16, fontweight="bold")
     ax.legend(loc="lower right", fontsize=13)
     ax.tick_params(axis="both", labelsize=14)
