@@ -10,6 +10,9 @@ def __getattr__(name: str):
     if name == "odeint":
         from hazematching.odeint import odeint
 
+        # Importing the subpackage sets this name to the module on the parent.
+        # Restore the public function so subsequent lookups remain callable.
+        globals()[name] = odeint
         return odeint
 
     if name in {
