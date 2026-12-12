@@ -61,8 +61,9 @@ def PSNR(gt, pred, range_=None):
     '''
     assert len(gt.shape) == 3, 'Images must be in shape: (batch,H,W)'
 
-    gt = gt.view(len(gt), -1)
-    pred = pred.view(len(gt), -1)
+    # Cropped images can be non-contiguous; reshape handles their strides.
+    gt = gt.reshape(len(gt), -1)
+    pred = pred.reshape(len(gt), -1)
     return _PSNR_internal(gt, pred, range_=range_)
 
 
@@ -75,8 +76,9 @@ def RangeInvariantPsnr(gt, pred):
     """
     assert len(gt.shape) == 3, 'Images must be in shape: (batch,H,W)'
     
-    gt = gt.view(len(gt), -1)
-    pred = pred.view(len(gt), -1)
+    # Cropped images can be non-contiguous; reshape handles their strides.
+    gt = gt.reshape(len(gt), -1)
+    pred = pred.reshape(len(gt), -1)
     ra = (torch.max(gt, dim=1).values - torch.min(gt, dim=1).values) / torch.std(gt, dim=1) 
     gt_ = zero_mean(gt) / torch.std(gt, dim=1, keepdim=True)
     return _PSNR_internal(zero_mean(gt_), fix(gt_, pred), ra)

@@ -19,7 +19,7 @@ ZEBRAFISH_STATS_BY_SOURCE_CHANNEL: dict[int, tuple[list[float], list[float]]] = 
 }
 
 STATS: dict[str, tuple[list[float], list[float]]] = {
-    "organoids1": ([493.80344, 1325.1595], [311.96014, 155.96614]),
+    "organoids1": ([493.80344, 1325.1595], [311.96014, 779.8296]),
     "organoids2": ([2480.7273, 7911.6943], [2576.4062, 6652.056]),
     "microtubule": ([50.924667, 145.08662], [31.688, 27.819897]),
     "neuron": ([37881.363, 101.10135], [116733.914, 2.7681978]),
