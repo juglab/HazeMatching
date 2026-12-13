@@ -18,6 +18,7 @@ from hazematching.datasets import (
     fid_reference_folder,
     format_subset_options,
 )
+from hazematching.datasets.data_norm import normalize
 from hazematching.ra_psnr import RangeInvariantPsnr
 from hazematching.utils import (
     lpips,
@@ -203,7 +204,8 @@ def _load_fid_references(fid_dir: Path, subset: str) -> np.ndarray:
         with TiffFile(fid_path) as tif:
             image = tif.asarray()
         if subset == "neuron":
-            fid_crops.append(_neuron_channel0(image, fid_path)[np.newaxis, ...])
+            target = _neuron_channel0(image, fid_path)[np.newaxis, ...]
+            fid_crops.append(normalize(target, subset, channel=0, path=fid_path))
         else:
             fid_crops.append(_as_fid_crop_stack(image, fid_path))
     return np.concatenate(fid_crops, axis=0)
@@ -316,6 +318,8 @@ def compute_metrics(
     gt_min, gt_max = np.inf, -np.inf
     for image_file in image_files:
         g = imread(gt_dir / image_file).astype("float32")[0:1]
+        if subset == "neuron":
+            g = normalize(g, subset, channel=0, path=gt_dir / image_file)
         if subset == "microtubule":
             g = _crop_microtubule_metric_region(g, gt_dir / image_file)
         gt_min = min(gt_min, float(g.min()))
@@ -325,6 +329,11 @@ def compute_metrics(
     for image_file in tqdm(image_files, desc="Images", leave=False):
         image_pred = _load_prediction_samples(results_dir / image_file, n_samples)
         image_gt = imread(gt_dir / image_file).astype("float32")[0:1]  # (1, H, W)
+        if subset == "neuron":
+            # Saved neuron predictions remain in normalized target units.
+            image_gt = normalize(
+                image_gt, subset, channel=0, path=gt_dir / image_file
+            )
         if subset == "microtubule":
             image_pred = _crop_microtubule_metric_region(
                 image_pred, results_dir / image_file
@@ -353,19 +362,15 @@ def compute_metrics(
         gts_full.append(torch.from_numpy(image_gt).unsqueeze(1))
         outputs_full.append(torch.from_numpy(mmse_pred).unsqueeze(1))
 
-        # Per-sample perceptual metrics
+        # Per-sample perceptual metrics use all extracted patches, matching CCFM.
         torch_gt_patches = torch.from_numpy(gt_patches)
-        valid = [
-            i for i in range(torch_gt_patches.shape[0]) if torch_gt_patches[i].max() > 0
-        ]
-        torch_gt_patches = torch_gt_patches[valid]
 
         # Match CCFM: aggregate individual scores across all images and samples.
         for j in range(image_pred.shape[0]):
             pred_patches, _ = extract_patches_inner_metrics(
                 image_pred[j : j + 1], metric_patch_size
             )
-            torch_pred = torch.from_numpy(pred_patches)[valid]
+            torch_pred = torch.from_numpy(pred_patches)
             ind_fsims.append(FSIM(torch_pred, torch_gt_patches))
             ind_lpips.append(lpips(torch_gt_patches, torch_pred))
             ind_fids.append(fid_score(fid_crops_gts, torch_pred))
@@ -392,14 +397,17 @@ def compute_metrics(
     gmsd_std = torch.std(gmsd_scores)
     entropy_scores = entropy(outputs)
 
-    average_ind_fsim = torch.mean(torch.stack(ind_fsims))
-    std_ind_fsim = torch.std(torch.stack(ind_fsims))
+    # Pool patch scores even when images have different patch counts.
+    ind_fsim_scores = torch.cat([score.reshape(-1) for score in ind_fsims])
+    average_ind_fsim = torch.mean(ind_fsim_scores)
+    std_ind_fsim = torch.std(ind_fsim_scores)
     average_ind_lpips = torch.mean(torch.tensor(ind_lpips))
     std_ind_lpips = torch.std(torch.tensor(ind_lpips))
     average_ind_fid = torch.mean(torch.tensor(ind_fids))
     std_ind_fid = torch.std(torch.tensor(ind_fids))
-    average_ind_gmsd = torch.mean(torch.stack(ind_gmsd))
-    std_ind_gmsd = torch.std(torch.stack(ind_gmsd))
+    ind_gmsd_scores = torch.cat([score.reshape(-1) for score in ind_gmsd])
+    average_ind_gmsd = torch.mean(ind_gmsd_scores)
+    std_ind_gmsd = torch.std(ind_gmsd_scores)
 
     # MicroMS3IM
     gts_np = gts_full.numpy()
